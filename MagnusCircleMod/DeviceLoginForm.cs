@@ -8,9 +8,11 @@ internal sealed class DeviceLoginForm : Form
     private readonly string _clientId;
     private readonly CancellationTokenSource _cancel = new();
     private readonly TextBox _code = new();
+    private readonly Label _steps = new();
     private readonly Label _status = new();
+    private readonly LinkLabel _link = new();
     private readonly Button _open = new();
-    private string _uri = "";
+    private string _openUri = "";
 
     public DeviceLoginForm(GitHubCatalog github, string clientId)
     {
@@ -24,46 +26,50 @@ internal sealed class DeviceLoginForm : Form
         MinimizeBox = false;
         MaximizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(460, 250);
+        ClientSize = new Size(520, 340);
         Font = new Font("Segoe UI", 10F);
 
-        Controls.Add(new Label
-        {
-            Text = "Enter this code at GitHub. The upload stays a pull request until it is accepted.",
-            Location = new Point(20, 16),
-            Size = new Size(420, 40)
-        });
+        _steps.Text = "Your browser opens the page below. Sign in to GitHub if it asks, enter this code, choose Continue, then approve Magnus Circle Mods. This window finishes after GitHub accepts.";
+        _steps.Location = new Point(20, 16);
+        _steps.Size = new Size(480, 72);
+        Controls.Add(_steps);
+
+        _link.Text = "https://github.com/login/device";
+        _link.Location = new Point(20, 96);
+        _link.Size = new Size(480, 24);
+        _link.LinkClicked += (_, _) => OpenGitHub();
+        Controls.Add(_link);
 
         _code.ReadOnly = true;
         _code.Font = new Font("Segoe UI", 22F, FontStyle.Bold);
         _code.TextAlign = HorizontalAlignment.Center;
-        _code.Location = new Point(20, 64);
-        _code.Size = new Size(420, 48);
+        _code.Location = new Point(20, 128);
+        _code.Size = new Size(480, 48);
         _code.Text = "……";
         Controls.Add(_code);
 
-        _status.Location = new Point(20, 122);
-        _status.Size = new Size(420, 40);
+        _status.Location = new Point(20, 184);
+        _status.Size = new Size(480, 56);
         _status.ForeColor = Color.FromArgb(55, 62, 72);
-        _status.Text = "Waiting for GitHub…";
+        _status.Text = "Getting a code from GitHub…";
         Controls.Add(_status);
 
-        var copy = new Button { Text = "Copy code", Location = new Point(20, 190), Size = new Size(120, 32) };
+        var copy = new Button { Text = "Copy code", Location = new Point(20, 268), Size = new Size(120, 32) };
         copy.Click += (_, _) =>
         {
             if (_code.Text.Length == 0 || _code.Text == "……")
                 return;
             Clipboard.SetText(_code.Text);
-            _status.Text = "Code copied.";
+            _status.Text = "Code copied. Paste it at " + _link.Text + ", then approve Magnus Circle Mods.";
         };
 
-        _open.Text = "Open GitHub";
-        _open.Location = new Point(150, 190);
-        _open.Size = new Size(130, 32);
+        _open.Text = "Open the page";
+        _open.Location = new Point(156, 268);
+        _open.Size = new Size(150, 32);
         _open.Enabled = false;
         _open.Click += (_, _) => OpenGitHub();
 
-        var cancel = new Button { Text = "Cancel", Location = new Point(320, 190), Size = new Size(120, 32) };
+        var cancel = new Button { Text = "Cancel", Location = new Point(380, 268), Size = new Size(120, 32) };
         cancel.Click += (_, _) =>
         {
             DialogResult = DialogResult.Cancel;
@@ -94,8 +100,12 @@ internal sealed class DeviceLoginForm : Form
                 return;
 
             _code.Text = start.UserCode;
-            _uri = start.VerificationUri;
+            _link.Text = start.VerificationUri;
+            _openUri = start.OpenUri;
             _open.Enabled = true;
+            _status.Text = "The page is open. Enter " + start.UserCode + " there, choose Continue, then approve Magnus Circle Mods.";
+            OpenGitHub();
+
             var interval = Math.Max(1, start.IntervalSeconds);
             var deadline = DateTime.UtcNow.AddSeconds(start.ExpiresInSeconds);
             while (DateTime.UtcNow < deadline)
@@ -124,7 +134,7 @@ internal sealed class DeviceLoginForm : Form
                 {
                     "access_denied" => "GitHub sign-in was declined.",
                     "expired_token" => "That code expired. Close this window and try again.",
-                    _ => "GitHub sign-in did not finish."
+                    _ => "GitHub sign-in did not finish. The page is " + _link.Text + "."
                 };
                 return;
             }
@@ -137,18 +147,32 @@ internal sealed class DeviceLoginForm : Form
         }
         catch (Exception ex)
         {
-            if (!IsDisposed)
-                _status.Text = ex.Message;
+            if (IsDisposed)
+                return;
+            if (ex.Message.Contains("Device Flow", StringComparison.OrdinalIgnoreCase))
+            {
+                _steps.Text = "GitHub will not give a code until Device Flow is turned on. Open the app settings below, choose Magnus Circle Mods, and check Enable Device Flow. Then click Sign in again.";
+                _link.Text = "https://github.com/settings/developers";
+                _openUri = _link.Text;
+                _open.Text = "Open app settings";
+                _open.Enabled = true;
+                _status.Text = "Turn on Enable Device Flow, then try Sign in again.";
+                OpenGitHub();
+                return;
+            }
+
+            _status.Text = ex.Message;
         }
     }
 
     private void OpenGitHub()
     {
-        if (!Uri.TryCreate(_uri, UriKind.Absolute, out var uri)
+        var target = _openUri.Length == 0 ? _link.Text : _openUri;
+        if (!Uri.TryCreate(target, UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps
             || !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
         {
-            _status.Text = "GitHub did not return a sign-in page.";
+            _status.Text = "Open https://github.com/login/device and enter the code shown here.";
             return;
         }
 

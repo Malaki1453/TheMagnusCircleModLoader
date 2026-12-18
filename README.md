@@ -4,7 +4,7 @@ A Windows manager for mods of The Magus Circle. Import a zip, turn mods on or of
 
 ## Download
 
-[MagnusCircleMods-1.1.0-win-x64.zip](https://github.com/Malaki1453/TheMagnusCircleModLoader/releases/download/v1.1.0/MagnusCircleMods-1.1.0-win-x64.zip)
+[MagnusCircleMods-1.2.0-win-x64.zip](https://github.com/Malaki1453/TheMagnusCircleModLoader/releases/download/v1.2.0/MagnusCircleMods-1.2.0-win-x64.zip)
 
 Unzip it and run `MagnusCircleMod.exe`. The .NET runtime is included.
 

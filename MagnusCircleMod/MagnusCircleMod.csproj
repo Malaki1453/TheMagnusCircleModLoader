@@ -8,7 +8,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>MagnusCircleMod</RootNamespace>
     <AssemblyName>MagnusCircleMod</AssemblyName>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Product>Magnus Circle Mods</Product>
     <Description>Import, search, and turn mods on or off for The Magus Circle.</Description>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

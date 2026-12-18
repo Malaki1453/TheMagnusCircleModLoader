@@ -71,7 +71,7 @@ public sealed class GitHubAuthException : InvalidOperationException
     }
 }
 
-public sealed record DeviceStart(string DeviceCode, string UserCode, string VerificationUri, int IntervalSeconds, int ExpiresInSeconds);
+public sealed record DeviceStart(string DeviceCode, string UserCode, string VerificationUri, int IntervalSeconds, int ExpiresInSeconds, string OpenUri);
 
 public sealed record DevicePoll(string? AccessToken, string? Error, int? IntervalSeconds);
 
@@ -185,11 +185,25 @@ public sealed class GitHubCatalog : IDisposable
         var device = Text(doc.RootElement, "device_code");
         var userCode = Text(doc.RootElement, "user_code");
         var uri = Text(doc.RootElement, "verification_uri");
+        var complete = Text(doc.RootElement, "verification_uri_complete");
         var interval = Number(doc.RootElement, "interval", 5);
         var expires = Number(doc.RootElement, "expires_in", 900);
-        if (device.Length == 0 || userCode.Length == 0 || uri.Length == 0)
+        if (device.Length == 0 || userCode.Length == 0 || !IsGitHubHttps(uri, out var page))
             throw new InvalidOperationException("GitHub did not start sign-in.");
-        return new DeviceStart(device, userCode, uri, Math.Max(1, interval), Math.Max(30, expires));
+
+        string openUri;
+        if (IsGitHubHttps(complete, out var filledIn))
+            openUri = filledIn.ToString();
+        else
+        {
+            var builder = new UriBuilder(page);
+            var code = "user_code=" + Uri.EscapeDataString(userCode);
+            var existing = page.Query.TrimStart('?');
+            builder.Query = existing.Length == 0 ? code : existing + "&" + code;
+            openUri = builder.Uri.ToString();
+        }
+
+        return new DeviceStart(device, userCode, page.GetLeftPart(UriPartial.Path), Math.Max(1, interval), Math.Max(30, expires), openUri);
     }
 
     public async Task<DevicePoll> PollDeviceLoginAsync(string clientId, string deviceCode, CancellationToken cancellationToken)
@@ -556,6 +570,17 @@ public sealed class GitHubCatalog : IDisposable
 
     private static bool Flag(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private static bool IsGitHubHttps(string value, out Uri uri)
+    {
+        var ok = Uri.TryCreate(value, UriKind.Absolute, out uri!)
+            && uri.Scheme == Uri.UriSchemeHttps
+            && uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+            && uri.UserInfo.Length == 0;
+        if (!ok)
+            uri = null!;
+        return ok;
+    }
 
     private static bool IsRedirect(HttpStatusCode status) =>
         status is HttpStatusCode.MovedPermanently

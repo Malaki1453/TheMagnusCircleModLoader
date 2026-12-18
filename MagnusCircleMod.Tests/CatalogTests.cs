@@ -165,6 +165,23 @@ public class CatalogTests : IDisposable
     }
 
     [Fact]
+    public async Task Device_sign_in_opens_the_github_code_page()
+    {
+        var handler = new RouteHandler((_, path, _, _) =>
+        {
+            Assert.Contains("/login/device/code", path);
+            return Json("{\"device_code\":\"dev\",\"user_code\":\"ABCD-1234\",\"verification_uri\":\"https://github.com/login/device\",\"expires_in\":900,\"interval\":5}");
+        });
+        using var github = new GitHubCatalog(handler);
+        var start = await github.StartDeviceLoginAsync("Ov23liQXDYIbbqnH7crm", CancellationToken.None);
+
+        Assert.Equal("ABCD-1234", start.UserCode);
+        Assert.Equal("https://github.com/login/device", start.VerificationUri);
+        Assert.StartsWith("https://github.com/login/device?", start.OpenUri);
+        Assert.Contains("user_code=ABCD-1234", start.OpenUri);
+    }
+
+    [Fact]
     public async Task Download_saves_the_github_zip()
     {
         var handler = new RouteHandler((_, _, _, request) =>
