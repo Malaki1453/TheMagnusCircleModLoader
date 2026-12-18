@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace MagnusCircleMod;
 
 public sealed class MainForm : Form
@@ -9,7 +11,10 @@ public sealed class MainForm : Form
     private readonly Label _details = new();
     private readonly Label _empty = new();
     private readonly Button _remove = new();
+    private readonly Button _play = new();
+    private string _launchReason = "";
     private bool _filling;
+    private bool _installing;
 
     public MainForm()
         : this(new ModLibrary(Path.Combine(
@@ -44,9 +49,10 @@ public sealed class MainForm : Form
         });
         header.Controls.Add(new Label
         {
-            Text = "Import a zip, then check a mod to put it in the game.",
+            Text = "BepInEx installs itself when it is missing. Online searches the shared catalog.",
             ForeColor = Color.FromArgb(198, 208, 220),
             AutoSize = true,
+            MaximumSize = new Size(820, 0),
             Location = new Point(22, 42)
         });
 
@@ -106,7 +112,7 @@ public sealed class MainForm : Form
         _mods.ItemCheck += OnItemCheck;
         _mods.SelectedIndexChanged += (_, _) => ShowDetails();
 
-        _empty.Text = "No mods yet. Import a zip to add one.";
+        _empty.Text = "No mods yet. Import a zip, or download one from Online.";
         _empty.ForeColor = Color.FromArgb(90, 98, 110);
         _empty.AutoSize = true;
         _empty.Location = new Point(24, 16);
@@ -129,6 +135,15 @@ public sealed class MainForm : Form
             Padding = new Padding(12, 8, 12, 8),
             FlowDirection = FlowDirection.LeftToRight
         };
+        _play.Text = "Play";
+        _play.AutoSize = true;
+        _play.Height = 32;
+        _play.Padding = new Padding(14, 0, 14, 0);
+        _play.BackColor = Color.FromArgb(46, 125, 70);
+        _play.ForeColor = Color.White;
+        _play.FlatStyle = FlatStyle.Flat;
+        _play.FlatAppearance.BorderSize = 0;
+        _play.Click += OnPlay;
         var import = new Button { Text = "Import zip…", AutoSize = true, Height = 32 };
         import.Click += OnImport;
         _remove.Text = "Remove";
@@ -137,12 +152,21 @@ public sealed class MainForm : Form
         _remove.Click += OnRemove;
         var openPlugins = new Button { Text = "Open plugins folder", AutoSize = true, Height = 32 };
         openPlugins.Click += (_, _) => OpenPlugins();
+        buttons.Controls.Add(_play);
         buttons.Controls.Add(import);
         buttons.Controls.Add(_remove);
         buttons.Controls.Add(openPlugins);
 
-        var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 0, 16, 0) };
-        body.Controls.Add(_mods);
+        var installed = new TabPage("Installed") { BackColor = Color.FromArgb(243, 244, 246) };
+        installed.Controls.Add(_mods);
+        var onlinePage = new TabPage("Online") { BackColor = Color.FromArgb(243, 244, 246) };
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        onlinePage.Controls.Add(new OnlinePanel(_library, RefreshAll, () => tabs.SelectedTab = installed) { Dock = DockStyle.Fill });
+        tabs.TabPages.Add(installed);
+        tabs.TabPages.Add(onlinePage);
+
+        var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 8, 16, 0) };
+        body.Controls.Add(tabs);
 
         Controls.Add(body);
         Controls.Add(detailHost);
@@ -150,7 +174,7 @@ public sealed class MainForm : Form
         Controls.Add(pathRow);
         Controls.Add(header);
 
-        Load += (_, _) =>
+        Load += async (_, _) =>
         {
             if (string.IsNullOrEmpty(_library.GamePath))
             {
@@ -171,25 +195,64 @@ public sealed class MainForm : Form
             RefreshAll();
             if (_library.LoadWarning != null)
                 MessageBox.Show(this, _library.LoadWarning, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            await EnsureLoaderAsync();
         };
+    }
+
+    private async Task EnsureLoaderAsync()
+    {
+        if (_installing)
+            return;
+        if (GameLaunch.Check(_library.GamePath).Block != LaunchBlock.NotInstalled)
+            return;
+
+        _installing = true;
+        _play.Enabled = false;
+        try
+        {
+            var progress = new Progress<string>(text =>
+            {
+                _loaderStatus.Text = text;
+                _loaderStatus.ForeColor = Color.FromArgb(140, 70, 40);
+                _launchReason = text;
+                if (_mods.SelectedItems.Count == 0)
+                    _details.Text = text;
+            });
+            await BepInExInstaller.InstallAsync(_library.GamePath, progress);
+            RefreshAll();
+        }
+        catch (Exception ex)
+        {
+            RefreshAll();
+            MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            _installing = false;
+        }
     }
 
     private void RefreshAll()
     {
         _gamePath.Text = _library.GamePath;
+        var launch = GameLaunch.Check(_library.GamePath);
+        _launchReason = launch.Reason;
+        _play.Enabled = launch.CanLaunch;
+        _play.BackColor = launch.CanLaunch ? Color.FromArgb(46, 125, 70) : Color.FromArgb(180, 186, 194);
+        _play.ForeColor = launch.CanLaunch ? Color.White : Color.FromArgb(80, 86, 94);
         if (string.IsNullOrEmpty(_library.GamePath))
         {
             _loaderStatus.Text = "Game folder not set";
             _loaderStatus.ForeColor = Color.FromArgb(140, 70, 40);
         }
-        else if (GameLocator.IsBepInExInstalled(_library.GamePath))
+        else if (launch.CanLaunch)
         {
-            _loaderStatus.Text = "BepInEx is installed";
+            _loaderStatus.Text = "Mod loader is on";
             _loaderStatus.ForeColor = Color.FromArgb(30, 110, 60);
         }
         else
         {
-            _loaderStatus.Text = "BepInEx is not installed";
+            _loaderStatus.Text = "Mod loader is off";
             _loaderStatus.ForeColor = Color.FromArgb(140, 70, 40);
         }
 
@@ -216,7 +279,7 @@ public sealed class MainForm : Form
         _remove.Enabled = _mods.SelectedItems.Count > 0;
         if (_mods.SelectedItems.Count == 0)
         {
-            _details.Text = DescribeLoader();
+            _details.Text = _launchReason;
             return;
         }
 
@@ -227,13 +290,16 @@ public sealed class MainForm : Form
             : mod.Description;
     }
 
-    private string DescribeLoader()
+    private void OnPlay(object? sender, EventArgs e)
     {
-        if (string.IsNullOrEmpty(_library.GamePath))
-            return "Choose the game folder. A checked mod is copied into BepInEx\\plugins.";
-        if (GameLocator.IsBepInExInstalled(_library.GamePath))
-            return "A checked mod is in the game and loads the next time you start it.";
-        return "BepInEx is not in the game folder yet. Checked mods are still copied into BepInEx\\plugins. The game ignores them until BepInEx is installed.";
+        try
+        {
+            GameLaunch.Start(_library.GamePath);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private void OnItemCheck(object? sender, ItemCheckEventArgs e)
@@ -318,7 +384,7 @@ public sealed class MainForm : Form
         }
     }
 
-    private void OnBrowse(object? sender, EventArgs e)
+    private async void OnBrowse(object? sender, EventArgs e)
     {
         using var dialog = new FolderBrowserDialog
         {
@@ -334,6 +400,7 @@ public sealed class MainForm : Form
         {
             _library.SetGamePath(dialog.SelectedPath);
             RefreshAll();
+            await EnsureLoaderAsync();
         }
         catch (Exception ex)
         {
@@ -353,7 +420,7 @@ public sealed class MainForm : Form
 
         var plugins = Path.Combine(game, "BepInEx", "plugins");
         Directory.CreateDirectory(plugins);
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        Process.Start(new ProcessStartInfo
         {
             FileName = plugins,
             UseShellExecute = true
