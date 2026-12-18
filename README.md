@@ -1,10 +1,10 @@
-# The Magnus Circle Mod Loader
+# TheMagnusCircleModLoader
 
 A Windows manager for mods of The Magus Circle. Import a zip, turn mods on or off, and start the game with the mod loader. The Online tab searches a shared catalog, downloads a mod into the same library, and uploads a zip as a GitHub pull request. A mod stays out of search until that request is merged.
 
 ## Download
 
-[MagnusCircleMods-1.1.0-win-x64.zip](https://github.com/Malaki1453/the-magnus-circle-mod-loader/releases/download/v1.1.0/MagnusCircleMods-1.1.0-win-x64.zip)
+[MagnusCircleMods-1.1.0-win-x64.zip](https://github.com/Malaki1453/TheMagnusCircleModLoader/releases/download/v1.1.0/MagnusCircleMods-1.1.0-win-x64.zip)
 
 Unzip it and run `MagnusCircleMod.exe`. The .NET runtime is included.
 
